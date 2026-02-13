@@ -13,6 +13,26 @@ exports.getTeams = async (req, res, next) => {
     }
 };
 
+// @desc    Get single team
+// @route   GET /api/teams/:id
+// @access  Public
+exports.getTeam = async (req, res, next) => {
+    try {
+        const team = await Team.findById(req.params.id)
+            .populate('leader', 'username email')
+            .populate('members', 'username email')
+            .populate('joinRequests', 'username email');
+
+        if (!team) {
+            return res.status(404).json({ success: false, error: 'Team not found' });
+        }
+
+        res.status(200).json({ success: true, data: team });
+    } catch (err) {
+        res.status(400).json({ success: false, error: err.message });
+    }
+};
+
 // @desc    Create new team
 // @route   POST /api/teams
 // @access  Private
@@ -44,7 +64,6 @@ exports.createTeam = async (req, res, next) => {
 
 // @desc    Join a team (request)
 // @route   POST /api/teams/:id/join
-// @access  Private
 exports.joinTeamRequest = async (req, res, next) => {
     try {
         const team = await Team.findById(req.params.id);

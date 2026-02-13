@@ -1,5 +1,37 @@
 const User = require('../models/User');
 
+// Get token from model, create cookie and send response
+const sendTokenResponse = (user, statusCode, res) => {
+    // Create token
+    const token = user.getSignedJwtToken();
+
+    let expireDays = 30;
+    if (process.env.JWT_EXPIRE) {
+        const match = process.env.JWT_EXPIRE.match(/(\d+)/);
+        if (match) {
+            expireDays = match[0];
+        }
+    }
+
+    const options = {
+        expires: new Date(Date.now() + expireDays * 24 * 60 * 60 * 1000),
+        httpOnly: true
+    };
+
+    if (process.env.NODE_ENV === 'production') {
+        options.secure = true;
+    }
+
+    res
+        .status(statusCode)
+        .cookie('token', token, options)
+        .json({
+            success: true,
+            token,
+            user
+        });
+};
+
 // @desc    Register user
 // @route   POST /api/auth/register
 // @access  Public
@@ -17,7 +49,14 @@ exports.register = async (req, res, next) => {
 
         sendTokenResponse(user, 201, res);
     } catch (err) {
-        res.status(400).json({ success: false, error: err.message });
+        let error = err.message;
+
+        // Mongoose duplicate key
+        if (err.code === 11000) {
+            error = 'User already exists (username or email taken)';
+        }
+
+        res.status(400).json({ success: false, error });
     }
 };
 
@@ -69,26 +108,4 @@ exports.getMe = async (req, res, next) => {
     }
 };
 
-// Get token from model, create cookie and send response
-const sendTokenResponse = (user, statusCode, res) => {
-    // Create token
-    const token = user.getSignedJwtToken();
 
-    const options = {
-        expires: new Date(Date.now() + process.env.JWT_EXPIRE.match(/(\d+)/)[0] * 24 * 60 * 60 * 1000),
-        httpOnly: true
-    };
-
-    if (process.env.NODE_ENV === 'production') {
-        options.secure = true;
-    }
-
-    res
-        .status(statusCode)
-        .cookie('token', token, options)
-        .json({
-            success: true,
-            token,
-            user
-        });
-};

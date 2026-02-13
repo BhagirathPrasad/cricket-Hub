@@ -53,6 +53,7 @@ export const AuthProvider = ({ children }) => {
             toast.success('Registered successfully');
             return { success: true };
         } catch (err) {
+            console.error('Registration Error:', err);
             toast.error(err.response?.data?.error || 'Registration failed');
             return { success: false, error: err.response?.data?.error };
         }

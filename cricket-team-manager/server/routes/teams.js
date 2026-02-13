@@ -1,6 +1,7 @@
 const express = require('express');
 const {
     getTeams,
+    getTeam,
     createTeam,
     joinTeamRequest,
     approveJoinRequest
@@ -14,6 +15,10 @@ router
     .route('/')
     .get(getTeams)
     .post(protect, createTeam);
+
+router
+    .route('/:id')
+    .get(getTeam);
 
 router.post('/:id/join', protect, joinTeamRequest);
 router.put('/:id/approve', protect, authorize('leader', 'admin'), approveJoinRequest);
