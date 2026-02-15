@@ -1,21 +1,20 @@
+
 const express = require('express');
-const {
-    getMatches,
-    getMatch,
-    createMatch
-} = require('../controllers/matches');
-
-const { protect, authorize } = require('../middleware/auth');
-
 const router = express.Router();
 
-router
-    .route('/')
-    .get(getMatches)
-    .post(protect, authorize('leader', 'admin'), createMatch);
+const {
+    createMatch,
+    getMatches,
+    getMatch,
+    deleteMatch
+} = require('../controllers/matches');
 
-router
-    .route('/:id')
-    .get(getMatch);
+router.route('/')
+    .post(createMatch)
+    .get(getMatches);
+
+router.route('/:id')
+    .get(getMatch)
+    .delete(deleteMatch);
 
 module.exports = router;

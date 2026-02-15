@@ -108,6 +108,13 @@ const PlayerDashboard = () => {
                         {team?.name || "Not in a team"}
                     </p>
 
+                    <p className="mb-2">
+                        <span className="font-semibold">
+                            Team Leader:
+                        </span>{" "}
+                        {team?.leader?.username || "Unknown"}
+                    </p>
+
                     <p>
                         <span className="font-semibold">
                             Role:

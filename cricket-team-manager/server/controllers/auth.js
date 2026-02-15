@@ -1,111 +1,164 @@
-const User = require('../models/User');
+const User = require("../models/User");
 
-// Get token from model, create cookie and send response
+/* =====================================================
+   Helper: Send JWT Token Response
+===================================================== */
 const sendTokenResponse = (user, statusCode, res) => {
-    // Create token
     const token = user.getSignedJwtToken();
 
-    let expireDays = 30;
-    if (process.env.JWT_EXPIRE) {
-        const match = process.env.JWT_EXPIRE.match(/(\d+)/);
-        if (match) {
-            expireDays = match[0];
-        }
-    }
+    // Extract expire days safely (default 30)
+    const expireDays =
+        parseInt(process.env.JWT_COOKIE_EXPIRE, 10) || 30;
 
-    const options = {
-        expires: new Date(Date.now() + expireDays * 24 * 60 * 60 * 1000),
-        httpOnly: true
+    const cookieOptions = {
+        expires: new Date(
+            Date.now() + expireDays * 24 * 60 * 60 * 1000
+        ),
+        httpOnly: true, // prevents XSS attacks
+        sameSite: "strict",
     };
 
-    if (process.env.NODE_ENV === 'production') {
-        options.secure = true;
+    // Secure cookie only in production
+    if (process.env.NODE_ENV === "production") {
+        cookieOptions.secure = true;
     }
 
-    res
+    // Remove sensitive fields before sending
+    const safeUser = {
+        _id: user._id,
+        username: user.username,
+        email: user.email,
+        role: user.role,
+    };
+
+    return res
         .status(statusCode)
-        .cookie('token', token, options)
+        .cookie("token", token, cookieOptions)
         .json({
             success: true,
             token,
-            user
+            user: safeUser,
         });
 };
 
-// @desc    Register user
-// @route   POST /api/auth/register
-// @access  Public
-exports.register = async (req, res, next) => {
+/* =====================================================
+   @desc    Register user
+   @route   POST /api/auth/register
+   @access  Public
+===================================================== */
+exports.register = async (req, res) => {
     try {
         const { username, email, password, role } = req.body;
+
+        // Basic validation
+        if (!username || !email || !password) {
+            return res.status(400).json({
+                success: false,
+                message: "Please provide all required fields",
+            });
+        }
+
+        // Check existing user
+        const existingUser = await User.findOne({
+            $or: [{ email }, { username }],
+        });
+
+        if (existingUser) {
+            return res.status(409).json({
+                success: false,
+                message: "Username or email already exists",
+            });
+        }
 
         // Create user
         const user = await User.create({
             username,
             email,
             password,
-            role
+            role,
         });
 
         sendTokenResponse(user, 201, res);
     } catch (err) {
-        let error = err.message;
-
-        // Mongoose duplicate key
-        if (err.code === 11000) {
-            error = 'User already exists (username or email taken)';
-        }
-
-        res.status(400).json({ success: false, error });
+        console.error("Register Error:", err);
+        return res.status(500).json({
+            success: false,
+            message: "Registration failed",
+        });
     }
 };
 
-// @desc    Login user
-// @route   POST /api/auth/login
-// @access  Public
-exports.login = async (req, res, next) => {
+/* =====================================================
+   @desc    Login user
+   @route   POST /api/auth/login
+   @access  Public
+===================================================== */
+exports.login = async (req, res) => {
     try {
         const { email, password } = req.body;
 
-        // Validate email & password
         if (!email || !password) {
-            return res.status(400).json({ success: false, error: 'Please provide an email and password' });
+            return res.status(400).json({
+                success: false,
+                message: "Please provide email and password",
+            });
         }
 
-        // Check for user
-        const user = await User.findOne({ email }).select('+password');
+        // Find user + password field
+        const user = await User.findOne({ email }).select("+password");
 
         if (!user) {
-            return res.status(401).json({ success: false, error: 'Invalid credentials' });
+            return res.status(401).json({
+                success: false,
+                message: "Invalid credentials",
+            });
         }
 
-        // Check if password matches
+        // Compare password
         const isMatch = await user.matchPassword(password);
 
         if (!isMatch) {
-            return res.status(401).json({ success: false, error: 'Invalid credentials' });
+            return res.status(401).json({
+                success: false,
+                message: "Invalid credentials",
+            });
         }
 
         sendTokenResponse(user, 200, res);
     } catch (err) {
-        res.status(400).json({ success: false, error: err.message });
+        console.error("Login Error:", err);
+        return res.status(500).json({
+            success: false,
+            message: "Login failed",
+        });
     }
 };
 
-// @desc    Get current logged in user
-// @route   GET /api/auth/me
-// @access  Private
-exports.getMe = async (req, res, next) => {
+/* =====================================================
+   @desc    Get current logged in user
+   @route   GET /api/auth/me
+   @access  Private
+===================================================== */
+exports.getMe = async (req, res) => {
     try {
-        const user = await User.findById(req.user.id);
+        const user = await User.findById(req.user.id).select("-password");
 
-        res.status(200).json({
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found",
+            });
+        }
+
+        return res.status(200).json({
             success: true,
-            data: user
+            data: user,
         });
     } catch (err) {
-        res.status(400).json({ success: false, error: err.message });
+        console.error("GetMe Error:", err);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to fetch user",
+        });
     }
 };
-
-

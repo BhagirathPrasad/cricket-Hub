@@ -7,6 +7,10 @@ import Register from './pages/Register';
 import AdminDashboard from './pages/AdminDashboard';
 import LeaderDashboard from './pages/LeaderDashboard';
 import PlayerDashboard from './pages/PlayerDashboard';
+import Users from './pages/Users';
+import Teams from './pages/Teams';
+import Fines from './pages/Fines';
+import Matches from './pages/Matches';
 import PrivateRoute from './components/PrivateRoute';
 
 // Component to handle redirection based on role
@@ -48,6 +52,30 @@ function App() {
           <Route path="/player/dashboard" element={
             <PrivateRoute roles={['player']}>
               <PlayerDashboard />
+            </PrivateRoute>
+          } />
+
+          <Route path="/users" element={
+            <PrivateRoute roles={['admin']}>
+              <Users />
+            </PrivateRoute>
+          } />
+
+          <Route path="/teams" element={
+            <PrivateRoute roles={['admin', 'leader']}>
+              <Teams />
+            </PrivateRoute>
+          } />
+
+          <Route path="/fines" element={
+            <PrivateRoute roles={['admin', 'leader']}>
+              <Fines />
+            </PrivateRoute>
+          } />
+
+          <Route path="/matches" element={
+            <PrivateRoute roles={['admin', 'leader', 'player']}>
+              <Matches />
             </PrivateRoute>
           } />
 

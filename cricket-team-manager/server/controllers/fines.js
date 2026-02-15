@@ -1,99 +1,166 @@
-const Fine = require('../models/Fine');
-const Team = require('../models/Team');
+const Fine = require("../models/Fine");
+const Team = require("../models/Team");
 
-// @desc    Get all fines (for a team or all if admin)
-// @route   GET /api/fines
-// @access  Private
-exports.getFines = async (req, res, next) => {
+/* =====================================================
+   @desc    Get fines
+   @route   GET /api/fines
+   @access  Private
+===================================================== */
+exports.getFines = async (req, res) => {
     try {
-        let query;
+        let filter = {};
 
-        if (req.user.role === 'admin') {
-            query = Fine.find();
-        } else {
-            // If leader or player, get fines for their team
-            // But first need to find which team they belong to or fines assigned to them
-            // Simply, let's allow finding fines assigned to the user OR if leader, fines in their team
-
-            // For now, let's just return fines assigned to the logged in user if player
-            // If leader, return fines for the team they lead
-
-            const team = await Team.findOne({ $or: [{ leader: req.user.id }, { members: req.user.id }] });
-
-            if (req.user.role === 'leader' && team) {
-                query = Fine.find({ team: team._id });
-            } else {
-                query = Fine.find({ user: req.user.id });
-            }
+        // ADMIN → see everything
+        if (req.user.role === "admin") {
+            filter = {};
         }
 
-        const fines = await query.populate('user', 'username').populate('match', 'date opponent');
+        // LEADER → fines of their team
+        else if (req.user.role === "leader") {
+            const team = await Team.findOne({ leader: req.user.id });
 
-        res.status(200).json({ success: true, count: fines.length, data: fines });
+            if (!team) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Leader does not manage any team",
+                });
+            }
+
+            filter.team = team._id;
+        }
+
+        // PLAYER → only own fines
+        else {
+            filter.user = req.user.id;
+        }
+
+        const fines = await Fine.find(filter)
+            .populate("user", "username email")
+            .populate("match", "date opponent")
+            .sort({ createdAt: -1 });
+
+        res.status(200).json({
+            success: true,
+            count: fines.length,
+            data: fines,
+        });
     } catch (err) {
-        res.status(400).json({ success: false, error: err.message });
+        console.error("Get Fines Error:", err);
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch fines",
+        });
     }
 };
 
-// @desc    Create a fine (Leader/Admin)
-// @route   POST /api/fines
-// @access  Private (Leader/Admin)
-exports.createFine = async (req, res, next) => {
+/* =====================================================
+   @desc    Create fine
+   @route   POST /api/fines
+   @access  Private (Leader/Admin)
+===================================================== */
+exports.createFine = async (req, res) => {
     try {
-        // Assume team is passed or derived from leader
-        // If leader, fine must be for a member of their team
+        let teamId = req.body.team;
 
-        const team = await Team.findOne({ leader: req.user.id });
+        // Leader → auto assign their team
+        if (req.user.role === "leader") {
+            const team = await Team.findOne({ leader: req.user.id });
 
-        if (req.user.role !== 'admin' && !team) {
-            return res.status(400).json({ success: false, error: 'User is not a leader of any team' });
+            if (!team) {
+                return res.status(403).json({
+                    success: false,
+                    message: "You are not leading any team",
+                });
+            }
+
+            teamId = team._id;
+
+            // Ensure fined user belongs to leader's team
+            const isMember = team.members.includes(req.body.user);
+            if (!isMember) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Player does not belong to your team",
+                });
+            }
         }
 
-        // If admin, they might pass teamId
-        const teamId = req.body.team || (team ? team._id : null);
-
+        // Admin must provide team
         if (!teamId) {
-            return res.status(400).json({ success: false, error: 'Team ID required' });
+            return res.status(400).json({
+                success: false,
+                message: "Team ID is required",
+            });
         }
 
-        req.body.team = teamId;
-
-        const fine = await Fine.create(req.body);
-
-        res.status(201).json({ success: true, data: fine });
-    } catch (err) {
-        res.status(400).json({ success: false, error: err.message });
-    }
-};
-
-
-// @desc    Mark fine as paid (Leader/Admin)
-// @route   PUT /api/fines/:id/pay
-// @access  Private (Leader/Admin)
-exports.payFine = async (req, res, next) => {
-    try {
-        let fine = await Fine.findById(req.params.id);
-
-        if (!fine) {
-            return res.status(404).json({ success: false, error: 'Fine not found' });
-        }
-
-        // Authorization check
-        // Admin or Leader of the team
-        if (req.user.role !== 'admin') {
-            const team = await Team.findById(fine.team);
-            if (!team || team.leader.toString() !== req.user.id) {
-                return res.status(401).json({ success: false, error: 'Not authorized to update this fine' });
-            }
-        }
-
-        fine = await Fine.findByIdAndUpdate(req.params.id, { isPaid: true }, {
-            new: true,
-            runValidators: true
+        const fine = await Fine.create({
+            ...req.body,
+            team: teamId,
         });
 
-        res.status(200).json({ success: true, data: fine });
+        const populatedFine = await fine.populate(
+            "user",
+            "username email"
+        );
+
+        res.status(201).json({
+            success: true,
+            data: populatedFine,
+        });
     } catch (err) {
-        res.status(400).json({ success: false, error: err.message });
+        console.error("Create Fine Error:", err);
+        res.status(500).json({
+            success: false,
+            message: "Failed to create fine",
+        });
+    }
+};
+
+/* =====================================================
+   @desc    Mark fine as paid
+   @route   PUT /api/fines/:id/pay
+   @access  Private (Leader/Admin)
+===================================================== */
+exports.payFine = async (req, res) => {
+    try {
+        const fine = await Fine.findById(req.params.id);
+
+        if (!fine) {
+            return res.status(404).json({
+                success: false,
+                message: "Fine not found",
+            });
+        }
+
+        // ADMIN → allowed
+        if (req.user.role !== "admin") {
+            const team = await Team.findById(fine.team);
+
+            if (
+                !team ||
+                team.leader.toString() !== req.user.id
+            ) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Not authorized to update this fine",
+                });
+            }
+        }
+
+        fine.isPaid = true;
+        fine.paidAt = new Date();
+
+        await fine.save();
+
+        res.status(200).json({
+            success: true,
+            data: fine,
+        });
+    } catch (err) {
+        console.error("Pay Fine Error:", err);
+        res.status(500).json({
+            success: false,
+            message: "Failed to update fine",
+        });
     }
 };
