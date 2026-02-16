@@ -8,9 +8,17 @@ const LeaderDashboard = () => {
 
     const [team, setTeam] = useState(null);
     const [teamName, setTeamName] = useState("");
+    const [matchData, setMatchData] = useState({
+        opponent: "",
+        date: "",
+        time: "10:00 AM",
+        address: "",
+        requiredMembers: 11,
+    });
 
     const [loading, setLoading] = useState(true);
     const [creatingTeam, setCreatingTeam] = useState(false);
+    const [creatingMatch, setCreatingMatch] = useState(false);
     const [approvingId, setApprovingId] = useState(null);
     const [error, setError] = useState("");
 
@@ -50,7 +58,7 @@ const LeaderDashboard = () => {
             setTeamName("");
         } catch (err) {
             console.error(err);
-            setError(err.response?.data?.error || "Failed to create team");
+            setError(err.response?.data?.message || "Failed to create team");
         } finally {
             setCreatingTeam(false);
         }
@@ -76,11 +84,49 @@ const LeaderDashboard = () => {
         } catch (err) {
             console.error(err);
             alert(
-                err.response?.data?.error ||
+                err.response?.data?.message ||
                 "Failed to approve request"
             );
         } finally {
             setApprovingId(null);
+        }
+    };
+
+    /* ---------------- CREATE MATCH ---------------- */
+    const handleCreateMatch = async (e) => {
+        e.preventDefault();
+        setCreatingMatch(true);
+        setError("");
+
+        try {
+            const matchPayload = {
+                opponent: matchData.opponent,
+                date: matchData.date,
+                time: matchData.time,
+                requiredMembers: parseInt(matchData.requiredMembers),
+                location: {
+                    address: matchData.address,
+                },
+                team: team._id,
+            };
+
+            await api.post("/matches", matchPayload);
+
+            // Reset form
+            setMatchData({
+                opponent: "",
+                date: "",
+                time: "10:00 AM",
+                address: "",
+                requiredMembers: 11,
+            });
+
+            alert("Match created successfully!");
+        } catch (err) {
+            console.error(err);
+            setError(err.response?.data?.message || "Failed to create match");
+        } finally {
+            setCreatingMatch(false);
         }
     };
 
@@ -222,14 +268,126 @@ const LeaderDashboard = () => {
                     )}
                 </div>
 
-                {/* UPCOMING MATCH */}
+                {/* CREATE MATCH */}
                 <div className="bg-white p-6 rounded-xl shadow">
                     <h3 className="text-xl font-bold mb-4">
-                        Upcoming Match
+                        📅 Create Match
                     </h3>
-                    <p className="text-gray-500 italic">
-                        No upcoming matches scheduled.
-                    </p>
+
+                    {!team ? (
+                        <p className="text-gray-500">
+                            Create a team first to schedule matches.
+                        </p>
+                    ) : (
+                        <form
+                            onSubmit={handleCreateMatch}
+                            className="space-y-3"
+                        >
+                            <div>
+                                <label className="text-sm font-semibold">
+                                    Opponent Team
+                                </label>
+                                <input
+                                    type="text"
+                                    value={matchData.opponent}
+                                    onChange={(e) =>
+                                        setMatchData({
+                                            ...matchData,
+                                            opponent: e.target.value,
+                                        })
+                                    }
+                                    placeholder="Enter opponent name"
+                                    className="w-full border p-2 rounded text-sm"
+                                    required
+                                />
+                            </div>
+
+                            <div>
+                                <label className="text-sm font-semibold">
+                                    Match Date
+                                </label>
+                                <input
+                                    type="date"
+                                    value={matchData.date}
+                                    onChange={(e) =>
+                                        setMatchData({
+                                            ...matchData,
+                                            date: e.target.value,
+                                        })
+                                    }
+                                    className="w-full border p-2 rounded text-sm"
+                                    required
+                                />
+                            </div>
+
+                            <div>
+                                <label className="text-sm font-semibold">
+                                    Match Time
+                                </label>
+                                <input
+                                    type="time"
+                                    value={matchData.time}
+                                    onChange={(e) =>
+                                        setMatchData({
+                                            ...matchData,
+                                            time: e.target.value,
+                                        })
+                                    }
+                                    className="w-full border p-2 rounded text-sm"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="text-sm font-semibold">
+                                    Location
+                                </label>
+                                <input
+                                    type="text"
+                                    value={matchData.address}
+                                    onChange={(e) =>
+                                        setMatchData({
+                                            ...matchData,
+                                            address: e.target.value,
+                                        })
+                                    }
+                                    placeholder="Enter venue address"
+                                    className="w-full border p-2 rounded text-sm"
+                                    required
+                                />
+                            </div>
+
+                            <div>
+                                <label className="text-sm font-semibold">
+                                    Required Players
+                                </label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="20"
+                                    value={matchData.requiredMembers}
+                                    onChange={(e) =>
+                                        setMatchData({
+                                            ...matchData,
+                                            requiredMembers:
+                                                e.target.value,
+                                        })
+                                    }
+                                    className="w-full border p-2 rounded text-sm"
+                                    required
+                                />
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={creatingMatch}
+                                className="w-full bg-green-600 text-white py-2 rounded hover:bg-green-700 disabled:opacity-50 font-semibold"
+                            >
+                                {creatingMatch
+                                    ? "Creating Match..."
+                                    : "Create Match"}
+                            </button>
+                        </form>
+                    )}
                 </div>
             </div>
         </Layout>

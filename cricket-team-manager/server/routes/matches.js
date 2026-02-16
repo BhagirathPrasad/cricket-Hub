@@ -6,15 +6,25 @@ const {
     createMatch,
     getMatches,
     getMatch,
-    deleteMatch
+    deleteMatch,
+    joinMatch,
+    leaveMatch
 } = require('../controllers/matches');
 
+const { protect, authorize } = require('../middleware/auth');
+
 router.route('/')
-    .post(createMatch)
-    .get(getMatches);
+    .post(protect, authorize('leader', 'admin'), createMatch)
+    .get(protect, getMatches);
 
 router.route('/:id')
-    .get(getMatch)
-    .delete(deleteMatch);
+    .get(protect, getMatch)
+    .delete(protect, authorize('leader', 'admin'), deleteMatch);
+
+router.route('/:id/join')
+    .put(protect, joinMatch);
+
+router.route('/:id/leave')
+    .put(protect, leaveMatch);
 
 module.exports = router;

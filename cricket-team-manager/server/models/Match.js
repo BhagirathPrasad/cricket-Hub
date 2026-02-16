@@ -60,6 +60,30 @@ const MatchSchema = new mongoose.Schema({
         required: [true, 'Please add match date and time']
     },
 
+    time: {
+        type: String,
+        required: [true, 'Please add match time'],
+        default: '10:00 AM'
+    },
+
+    status: {
+        type: String,
+        enum: ['upcoming', 'completed', 'cancelled'],
+        default: 'upcoming'
+    },
+
+    requiredMembers: {
+        type: Number,
+        default: 11,
+        min: 1,
+        max: 20
+    },
+
+    joinedMembers: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+    }],
+
     location: {
         type: {
             type: String,
@@ -70,6 +94,7 @@ const MatchSchema = new mongoose.Schema({
             type: [Number], // [longitude, latitude]
             index: '2dsphere'
         },
+        address: String,
         formattedAddress: String,
         street: String,
         city: String,

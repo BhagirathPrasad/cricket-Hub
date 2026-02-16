@@ -85,11 +85,23 @@ const AdminDashboard = () => {
                 </div>
             )}
 
-            {/* ---------------- STATS CARDS ---------------- */}
+    /* ---------------- STATS CARDS ---------------- */
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
-                <StatCard title="Total Users" value={stats?.users} color="text-blue-600" />
-                <StatCard title="Total Teams" value={stats?.teams} color="text-green-600" />
-                <StatCard title="Total Matches" value={stats?.matches} color="text-purple-600" />
+                <StatCard 
+                    title="Total Users" 
+                    value={stats?.users || 0} 
+                    color="text-blue-600" 
+                />
+                <StatCard 
+                    title="Total Teams" 
+                    value={stats?.teams || 0} 
+                    color="text-green-600" 
+                />
+                <StatCard 
+                    title="Total Matches" 
+                    value={stats?.matches || 0} 
+                    color="text-purple-600" 
+                />
                 <StatCard
                     title="Fines Collected"
                     value={`₹${stats?.total_collected ?? 0}`}

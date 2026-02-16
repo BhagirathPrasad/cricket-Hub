@@ -9,7 +9,9 @@ const User = require("../models/User");
 exports.getTeams = async (req, res) => {
     try {
         const teams = await Team.find()
-            .populate("leader", "username")
+            .populate("leader", "_id username email")
+            .populate("members", "_id username email")
+            .populate("joinRequests", "_id username email")
             .lean();
 
         res.status(200).json({
@@ -34,9 +36,9 @@ exports.getTeams = async (req, res) => {
 exports.getTeam = async (req, res) => {
     try {
         const team = await Team.findById(req.params.id)
-            .populate("leader", "username email")
-            .populate("members", "username email")
-            .populate("joinRequests", "username email")
+            .populate("leader", "_id username email")
+            .populate("members", "_id username email")
+            .populate("joinRequests", "_id username email")
             .lean();
 
         if (!team) {
@@ -79,6 +81,7 @@ exports.createTeam = async (req, res) => {
         const team = await Team.create({
             ...req.body,
             leader: req.user.id,
+            members: [req.user.id], // Add leader to members
         });
 
         // Update user role + team

@@ -62,7 +62,7 @@ function App() {
           } />
 
           <Route path="/teams" element={
-            <PrivateRoute roles={['admin', 'leader']}>
+            <PrivateRoute roles={['admin', 'leader', 'player']}>
               <Teams />
             </PrivateRoute>
           } />

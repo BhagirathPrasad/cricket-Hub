@@ -23,26 +23,19 @@ const Sidebar = () => {
                         </Link>
                     )}
 
+                    <Link to="/teams" className={`flex items-center px-4 py-2 rounded hover:bg-blue-700 ${isActive('/teams')}`}>
+                        <FaUsers className="mr-3" /> Teams
+                    </Link>
+
                     {(user?.role === 'admin' || user?.role === 'leader') && (
-                        <>
-                            <Link to="/teams" className={`flex items-center px-4 py-2 rounded hover:bg-blue-700 ${isActive('/teams')}`}>
-                                <FaUsers className="mr-3" /> Teams
-                            </Link>
-                            <Link to="/fines" className={`flex items-center px-4 py-2 rounded hover:bg-blue-700 ${isActive('/fines')}`}>
-                                <FaMoneyBillWave className="mr-3" /> Fines
-                            </Link>
-                        </>
+                        <Link to="/fines" className={`flex items-center px-4 py-2 rounded hover:bg-blue-700 ${isActive('/fines')}`}>
+                            <FaMoneyBillWave className="mr-3" /> Fines
+                        </Link>
                     )}
 
                     <Link to="/matches" className={`flex items-center px-4 py-2 rounded hover:bg-blue-700 ${isActive('/matches')}`}>
                         <FaTable className="mr-3" /> Matches
                     </Link>
-
-                    {user?.role === 'player' && (
-                        <Link to="/my-fines" className={`flex items-center px-4 py-2 rounded hover:bg-blue-700 ${isActive('/my-fines')}`}>
-                            <FaMoneyBillWave className="mr-3" /> My Fines
-                        </Link>
-                    )}
                 </nav>
                 <div>
                     <div className="flex items-center px-4 py-2 mb-4">

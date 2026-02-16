@@ -13,7 +13,7 @@ const router = express.Router();
 
 router
     .route('/')
-    .get(getTeams)
+    .get(protect, getTeams)
     .post(protect, createTeam);
 
 router
