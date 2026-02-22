@@ -1,166 +1,219 @@
 const Fine = require("../models/Fine");
 const Team = require("../models/Team");
+const mongoose = require("mongoose");
+
+/* =====================================================
+   COMMON HELPERS (PRO PATTERN)
+===================================================== */
+
+// Async wrapper
+const asyncHandler = (fn) => (req, res, next) =>
+    Promise.resolve(fn(req, res, next)).catch(next);
+
+// Standard API response
+const sendResponse = (res, status, success, message, data = null) => {
+    res.status(status).json({ success, message, data });
+};
+
+/* =====================================================
+   Helper: Get Leader Team
+===================================================== */
+const getLeaderTeam = async (leaderId) => {
+    return await Team.findOne({ leader: leaderId });
+};
+
+/* =====================================================
+   Helper: Authorization Check
+===================================================== */
+const canManageFine = async (user, fine) => {
+    if (user.role === "admin") return true;
+
+    const team = await Team.findById(fine.team);
+    return team && team.leader.toString() === user.id;
+};
 
 /* =====================================================
    @desc    Get fines
    @route   GET /api/fines
-   @access  Private
 ===================================================== */
-exports.getFines = async (req, res) => {
-    try {
-        let filter = {};
+exports.getFines = asyncHandler(async (req, res) => {
 
-        // ADMIN → see everything
-        if (req.user.role === "admin") {
-            filter = {};
-        }
+    let filter = {};
 
-        // LEADER → fines of their team
-        else if (req.user.role === "leader") {
-            const team = await Team.findOne({ leader: req.user.id });
+    if (req.user.role === "leader") {
+        const team = await getLeaderTeam(req.user.id);
 
-            if (!team) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Leader does not manage any team",
-                });
-            }
+        if (!team)
+            return sendResponse(res, 404, false,
+                "Leader does not manage any team");
 
-            filter.team = team._id;
-        }
-
-        // PLAYER → only own fines
-        else {
-            filter.user = req.user.id;
-        }
-
-        const fines = await Fine.find(filter)
-            .populate("user", "username email")
-            .populate("match", "date opponent")
-            .sort({ createdAt: -1 });
-
-        res.status(200).json({
-            success: true,
-            count: fines.length,
-            data: fines,
-        });
-    } catch (err) {
-        console.error("Get Fines Error:", err);
-        res.status(500).json({
-            success: false,
-            message: "Failed to fetch fines",
-        });
+        filter.team = team._id;
     }
-};
+
+    if (req.user.role === "player") {
+        filter.user = req.user.id;
+    }
+
+    const fines = await Fine.find(filter)
+        .populate("user", "username email")
+        .populate("match", "date opponent")
+        .sort({ createdAt: -1 });
+    // Note: No .lean() here — needed for virtual isPaid field
+
+    sendResponse(res, 200, true, "Fines fetched", {
+        count: fines.length,
+        fines,
+    });
+});
 
 /* =====================================================
    @desc    Create fine
    @route   POST /api/fines
-   @access  Private (Leader/Admin)
 ===================================================== */
-exports.createFine = async (req, res) => {
-    try {
-        let teamId = req.body.team;
+exports.createFine = asyncHandler(async (req, res) => {
 
-        // Leader → auto assign their team
-        if (req.user.role === "leader") {
-            const team = await Team.findOne({ leader: req.user.id });
+    let teamId = req.body.team;
 
-            if (!team) {
-                return res.status(403).json({
-                    success: false,
-                    message: "You are not leading any team",
-                });
-            }
+    // Leader auto-team assignment
+    if (req.user.role === "leader") {
 
-            teamId = team._id;
+        const team = await getLeaderTeam(req.user.id);
 
-            // Ensure fined user belongs to leader's team
-            const isMember = team.members.includes(req.body.user);
-            if (!isMember) {
-                return res.status(403).json({
-                    success: false,
-                    message: "Player does not belong to your team",
-                });
-            }
-        }
+        if (!team)
+            return sendResponse(res, 403, false,
+                "You are not leading any team");
 
-        // Admin must provide team
-        if (!teamId) {
-            return res.status(400).json({
-                success: false,
-                message: "Team ID is required",
-            });
-        }
+        teamId = team._id;
 
-        const fine = await Fine.create({
-            ...req.body,
-            team: teamId,
-        });
-
-        const populatedFine = await fine.populate(
-            "user",
-            "username email"
+        const isMember = team.members.some(
+            m => m.toString() === req.body.user
         );
 
-        res.status(201).json({
-            success: true,
-            data: populatedFine,
-        });
-    } catch (err) {
-        console.error("Create Fine Error:", err);
-        res.status(500).json({
-            success: false,
-            message: "Failed to create fine",
-        });
+        if (!isMember)
+            return sendResponse(res, 403, false,
+                "Player does not belong to your team");
     }
-};
+
+    if (!teamId)
+        return sendResponse(res, 400, false,
+            "Team ID is required");
+
+    const fine = await Fine.create({
+        ...req.body,
+        team: teamId,
+    });
+
+    await fine.populate("user", "username email");
+
+    sendResponse(res, 201, true, "Fine created", fine);
+});
 
 /* =====================================================
    @desc    Mark fine as paid
    @route   PUT /api/fines/:id/pay
-   @access  Private (Leader/Admin)
 ===================================================== */
-exports.payFine = async (req, res) => {
-    try {
-        const fine = await Fine.findById(req.params.id);
+exports.payFine = asyncHandler(async (req, res) => {
 
-        if (!fine) {
-            return res.status(404).json({
-                success: false,
-                message: "Fine not found",
-            });
-        }
+    const { id } = req.params;
 
-        // ADMIN → allowed
-        if (req.user.role !== "admin") {
-            const team = await Team.findById(fine.team);
+    if (!mongoose.Types.ObjectId.isValid(id))
+        return sendResponse(res, 400, false, "Invalid fine ID");
 
-            if (
-                !team ||
-                team.leader.toString() !== req.user.id
-            ) {
-                return res.status(403).json({
-                    success: false,
-                    message: "Not authorized to update this fine",
-                });
-            }
-        }
+    const fine = await Fine.findById(id);
 
-        fine.isPaid = true;
-        fine.paidAt = new Date();
+    if (!fine)
+        return sendResponse(res, 404, false, "Fine not found");
 
-        await fine.save();
+    const allowed = await canManageFine(req.user, fine);
 
-        res.status(200).json({
-            success: true,
-            data: fine,
-        });
-    } catch (err) {
-        console.error("Pay Fine Error:", err);
-        res.status(500).json({
-            success: false,
-            message: "Failed to update fine",
-        });
-    }
-};
+    if (!allowed)
+        return sendResponse(res, 403, false,
+            "Not authorized to update this fine");
+
+    fine.status = "paid";
+    fine.paymentDetails = {
+        paidAt: new Date(),
+        paidBy: req.user.id,
+    };
+
+    await fine.save();
+
+    sendResponse(res, 200, true, "Fine marked as paid", fine);
+});
+
+/* =====================================================
+   NEW FUNCTION ✅
+   @desc    Update fine
+   @route   PUT /api/fines/:id
+===================================================== */
+exports.updateFine = asyncHandler(async (req, res) => {
+
+    const fine = await Fine.findById(req.params.id);
+
+    if (!fine)
+        return sendResponse(res, 404, false, "Fine not found");
+
+    const allowed = await canManageFine(req.user, fine);
+
+    if (!allowed)
+        return sendResponse(res, 403, false,
+            "Not authorized");
+
+    Object.assign(fine, req.body);
+    await fine.save();
+
+    sendResponse(res, 200, true, "Fine updated", fine);
+});
+
+/* =====================================================
+   NEW FUNCTION ✅
+   @desc    Delete fine
+   @route   DELETE /api/fines/:id
+===================================================== */
+exports.deleteFine = asyncHandler(async (req, res) => {
+
+    const fine = await Fine.findById(req.params.id);
+
+    if (!fine)
+        return sendResponse(res, 404, false, "Fine not found");
+
+    const allowed = await canManageFine(req.user, fine);
+
+    if (!allowed)
+        return sendResponse(res, 403, false,
+            "Not authorized");
+
+    await fine.deleteOne();
+
+    sendResponse(res, 200, true, "Fine deleted");
+});
+
+/* =====================================================
+   NEW FUNCTION ⭐ (REAL APP FEATURE)
+   @desc    Team fine summary / analytics
+   @route   GET /api/fines/summary
+===================================================== */
+exports.getFineSummary = asyncHandler(async (req, res) => {
+
+    const summary = await Fine.aggregate([
+        {
+            $group: {
+                _id: "$team",
+                totalFines: { $sum: "$amount" },
+                paidAmount: {
+                    $sum: {
+                        $cond: ["$isPaid", "$amount", 0]
+                    }
+                },
+                unpaidAmount: {
+                    $sum: {
+                        $cond: ["$isPaid", 0, "$amount"]
+                    }
+                },
+            },
+        },
+    ]);
+
+    sendResponse(res, 200, true,
+        "Fine summary generated", summary);
+});

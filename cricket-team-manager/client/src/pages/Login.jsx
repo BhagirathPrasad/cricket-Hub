@@ -1,48 +1,112 @@
-import { useState } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate, Link } from "react-router-dom";
 
 const Login = () => {
+    const navigate = useNavigate();
+    const { login } = useAuth();
+
     const [formData, setFormData] = useState({
         email: "",
         password: "",
     });
 
     const [loading, setLoading] = useState(false);
-    const [error, setError] = useState("");
+    const [error, setError] = useState(null);
     const [showPassword, setShowPassword] = useState(false);
 
-    const { login } = useAuth();
-    const navigate = useNavigate();
+    /* ===============================
+       Helper Functions (NEW)
+    =============================== */
 
-    // Handle input change
-    const handleChange = (e) => {
-        setFormData({
-            ...formData,
-            [e.target.name]: e.target.value,
-        });
+    // Validate form before API call
+    const validateForm = () => {
+        if (!formData.email.trim() || !formData.password.trim()) {
+            return "All fields are required";
+        }
+
+        const emailRegex = /^\S+@\S+\.\S+$/;
+        if (!emailRegex.test(formData.email)) {
+            return "Please enter a valid email";
+        }
+
+        if (formData.password.length < 6) {
+            return "Password must be at least 6 characters";
+        }
+
+        return null;
     };
 
-    // Handle submit
+    // Centralized API error handler
+    const handleApiError = (err) => {
+        console.error("Login Error:", err);
+        return (
+            err?.response?.data?.message ||
+            err?.message ||
+            "Something went wrong. Please try again."
+        );
+    };
+
+    // Toggle password visibility
+    const togglePasswordVisibility = () => {
+        setShowPassword(prev => !prev);
+    };
+
+    /* ===============================
+       Handlers
+    =============================== */
+
+    const handleChange = useCallback((e) => {
+        const { name, value } = e.target;
+
+        setFormData(prev => ({
+            ...prev,
+            [name]: value,
+        }));
+    }, []);
+
     const handleSubmit = async (e) => {
         e.preventDefault();
-        setError("");
+
+        setError(null);
+
+        const validationError = validateForm();
+        if (validationError) {
+            setError(validationError);
+            return;
+        }
+
         setLoading(true);
 
         try {
-            const res = await login(formData.email, formData.password);
+            const res = await login(
+                formData.email.trim(),
+                formData.password
+            );
 
             if (res?.success) {
-                navigate("/dashboard");
+                navigate("/dashboard", { replace: true });
             } else {
-                setError(res?.message || "Login failed");
+                setError(res?.error || "Login failed");
             }
         } catch (err) {
-            setError("Something went wrong. Please try again.");
+            setError(handleApiError(err));
         } finally {
             setLoading(false);
         }
     };
+
+    /* ===============================
+       Derived State (Performance)
+    =============================== */
+
+    const isFormValid = useMemo(() => {
+        return formData.email && formData.password;
+    }, [formData]);
+
+    /* ===============================
+       UI
+    =============================== */
 
     return (
         <div className="flex items-center justify-center min-h-screen bg-gray-100 px-4">
@@ -58,6 +122,7 @@ const Login = () => {
                 )}
 
                 <form onSubmit={handleSubmit} className="space-y-4">
+
                     {/* Email */}
                     <div>
                         <label className="block mb-1 text-sm font-medium">
@@ -69,6 +134,7 @@ const Login = () => {
                             value={formData.email}
                             onChange={handleChange}
                             placeholder="Enter your email"
+                            autoComplete="email"
                             className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-400 outline-none"
                             required
                         />
@@ -87,28 +153,27 @@ const Login = () => {
                                 value={formData.password}
                                 onChange={handleChange}
                                 placeholder="Enter your password"
+                                autoComplete="current-password"
                                 className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-400 outline-none"
                                 required
                             />
 
                             <button
                                 type="button"
-                                onClick={() =>
-                                    setShowPassword(!showPassword)
-                                }
-                                className="absolute right-3 top-2 text-sm text-gray-500"
+                                onClick={togglePasswordVisibility}
+                                className="absolute right-3 top-2 text-sm text-gray-500 hover:text-gray-700"
                             >
                                 {showPassword ? "Hide" : "Show"}
                             </button>
                         </div>
                     </div>
 
-                    {/* Submit Button */}
+                    {/* Submit */}
                     <button
                         type="submit"
-                        disabled={loading}
+                        disabled={loading || !isFormValid}
                         className={`w-full py-2 font-semibold text-white rounded transition
-                        ${loading
+                        ${loading || !isFormValid
                                 ? "bg-blue-400 cursor-not-allowed"
                                 : "bg-blue-600 hover:bg-blue-700"
                             }`}
@@ -117,7 +182,7 @@ const Login = () => {
                     </button>
                 </form>
 
-                {/* Register Link */}
+                {/* Register */}
                 <p className="text-sm text-center mt-6">
                     Don't have an account?{" "}
                     <Link

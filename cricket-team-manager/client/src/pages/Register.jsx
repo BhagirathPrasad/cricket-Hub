@@ -1,8 +1,60 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate, Link } from "react-router-dom";
 
+/* =====================================================
+   HELPER FUNCTIONS (PRO LEVEL)
+===================================================== */
+
+// Parse API errors safely
+const handleApiError = (err, fallback = "Something went wrong") => {
+    console.error(err);
+    return (
+        err?.response?.data?.error ||
+        err?.response?.data?.message ||
+        err?.message ||
+        fallback
+    );
+};
+
+// Validate register form
+const validateRegisterForm = (formData) => {
+    if (!formData.username.trim())
+        return "Username is required";
+
+    if (!formData.email.includes("@"))
+        return "Enter a valid email address";
+
+    if (formData.password.length < 6)
+        return "Password must be at least 6 characters";
+
+    if (formData.password !== formData.confirmPassword)
+        return "Passwords do not match";
+
+    return null;
+};
+
+// Build API payload (decouple UI from API)
+const buildRegisterPayload = ({
+    username,
+    email,
+    password,
+    role,
+}) => ({
+    username: username.trim(),
+    email: email.trim(),
+    password,
+    role,
+});
+
+/* =====================================================
+   COMPONENT
+===================================================== */
+
 const Register = () => {
+    const { register } = useAuth();
+    const navigate = useNavigate();
+
     const [formData, setFormData] = useState({
         username: "",
         email: "",
@@ -15,52 +67,65 @@ const Register = () => {
     const [error, setError] = useState("");
     const [showPassword, setShowPassword] = useState(false);
 
-    const { register } = useAuth();
-    const navigate = useNavigate();
+    /* ---------------- INPUT CHANGE ---------------- */
 
-    // Handle input change
-    const handleChange = (e) => {
-        setFormData({
-            ...formData,
-            [e.target.name]: e.target.value,
-        });
+    const handleInputChange = useCallback((e) => {
+        const { name, value } = e.target;
+
+        setFormData(prev => ({
+            ...prev,
+            [name]: value,
+        }));
+    }, []);
+
+    /* ---------------- PASSWORD TOGGLE ---------------- */
+
+    const togglePasswordVisibility = () => {
+        setShowPassword(prev => !prev);
     };
 
-    // Submit form
+    /* ---------------- SUBMIT ---------------- */
+
     const handleSubmit = async (e) => {
         e.preventDefault();
+
         setError("");
 
-        // Password validation
-        if (formData.password !== formData.confirmPassword) {
-            return setError("Passwords do not match");
+        // Validation
+        const validationError = validateRegisterForm(formData);
+        if (validationError) {
+            setError(validationError);
+            return;
         }
 
         setLoading(true);
 
         try {
-            const res = await register({
-                username: formData.username,
-                email: formData.email,
-                password: formData.password,
-                role: formData.role,
-            });
+            const payload = buildRegisterPayload(formData);
+
+            const res = await register(payload);
 
             if (res?.success) {
                 navigate("/dashboard");
             } else {
                 setError(res?.error || "Registration failed");
             }
+
         } catch (err) {
-            setError("Something went wrong. Please try again.");
+            setError(handleApiError(err));
         } finally {
             setLoading(false);
         }
     };
 
+    /* =====================================================
+       UI
+    ===================================================== */
+
     return (
         <div className="flex items-center justify-center min-h-screen bg-gray-100 px-4">
             <div className="w-full max-w-md p-8 bg-white rounded-xl shadow-lg">
+
                 <h2 className="text-2xl font-bold text-center mb-6">
                     Create Account 🚀
                 </h2>
@@ -72,37 +137,25 @@ const Register = () => {
                 )}
 
                 <form onSubmit={handleSubmit} className="space-y-4">
+
                     {/* Username */}
-                    <div>
-                        <label className="block text-sm font-medium mb-1">
-                            Username
-                        </label>
-                        <input
-                            type="text"
-                            name="username"
-                            value={formData.username}
-                            onChange={handleChange}
-                            placeholder="Enter username"
-                            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-400 outline-none"
-                            required
-                        />
-                    </div>
+                    <InputField
+                        label="Username"
+                        name="username"
+                        value={formData.username}
+                        onChange={handleInputChange}
+                        placeholder="Enter username"
+                    />
 
                     {/* Email */}
-                    <div>
-                        <label className="block text-sm font-medium mb-1">
-                            Email
-                        </label>
-                        <input
-                            type="email"
-                            name="email"
-                            value={formData.email}
-                            onChange={handleChange}
-                            placeholder="Enter email"
-                            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-400 outline-none"
-                            required
-                        />
-                    </div>
+                    <InputField
+                        label="Email"
+                        type="email"
+                        name="email"
+                        value={formData.email}
+                        onChange={handleInputChange}
+                        placeholder="Enter email"
+                    />
 
                     {/* Password */}
                     <div>
@@ -115,15 +168,14 @@ const Register = () => {
                                 type={showPassword ? "text" : "password"}
                                 name="password"
                                 value={formData.password}
-                                onChange={handleChange}
-                                placeholder="Enter password"
+                                onChange={handleInputChange}
                                 className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-400 outline-none"
                                 required
                             />
 
                             <button
                                 type="button"
-                                onClick={() => setShowPassword(!showPassword)}
+                                onClick={togglePasswordVisibility}
                                 className="absolute right-3 top-2 text-sm text-gray-500"
                             >
                                 {showPassword ? "Hide" : "Show"}
@@ -132,20 +184,14 @@ const Register = () => {
                     </div>
 
                     {/* Confirm Password */}
-                    <div>
-                        <label className="block text-sm font-medium mb-1">
-                            Confirm Password
-                        </label>
-                        <input
-                            type="password"
-                            name="confirmPassword"
-                            value={formData.confirmPassword}
-                            onChange={handleChange}
-                            placeholder="Confirm password"
-                            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-400 outline-none"
-                            required
-                        />
-                    </div>
+                    <InputField
+                        label="Confirm Password"
+                        type="password"
+                        name="confirmPassword"
+                        value={formData.confirmPassword}
+                        onChange={handleInputChange}
+                        placeholder="Confirm password"
+                    />
 
                     {/* Role */}
                     <div>
@@ -155,12 +201,11 @@ const Register = () => {
                         <select
                             name="role"
                             value={formData.role}
-                            onChange={handleChange}
+                            onChange={handleInputChange}
                             className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-400 outline-none"
                         >
                             <option value="player">Player</option>
                             <option value="leader">Team Leader</option>
-                            <option value="admin">Admin</option>
                         </select>
                     </div>
 
@@ -191,5 +236,33 @@ const Register = () => {
         </div>
     );
 };
+
+/* =====================================================
+   REUSABLE INPUT COMPONENT (PRO PATTERN)
+===================================================== */
+
+const InputField = ({
+    label,
+    type = "text",
+    name,
+    value,
+    onChange,
+    placeholder,
+}) => (
+    <div>
+        <label className="block text-sm font-medium mb-1">
+            {label}
+        </label>
+        <input
+            type={type}
+            name={name}
+            value={value}
+            onChange={onChange}
+            placeholder={placeholder}
+            required
+            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-400 outline-none"
+        />
+    </div>
+);
 
 export default Register;

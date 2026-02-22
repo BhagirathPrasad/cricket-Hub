@@ -20,10 +20,10 @@ Open a terminal and run:
 ```bash
 cd server
 npm install
-# Ensure MongoDB is running
+# Ensure MongoDB is running locally
 npm run dev
 ```
-The server will start on port 5000.
+The server will start on port 5050.
 
 ### 2. Setup Frontend
 Open a new terminal and run:

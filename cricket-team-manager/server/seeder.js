@@ -7,6 +7,7 @@ dotenv.config();
 
 // Load models
 const User = require('./models/User');
+const ROLES = require('./constants/roles');
 
 // Connect to DB
 const connectDB = async () => {
@@ -27,7 +28,7 @@ const importData = async () => {
             username: 'bhagirath',
             email: 'bhagirath@admin.com', // Using a placeholder email as one wasn't provided, but username is unique
             password: 'bhagirath@123',
-            role: 'admin'
+            role: ROLES.ADMIN
         };
 
         // Check if user already exists

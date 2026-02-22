@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import api from "../services/api";
 import Layout from "../components/Layout";
 
@@ -6,6 +6,7 @@ const Users = () => {
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [search, setSearch] = useState("");
 
     // ================= FETCH USERS =================
     const fetchUsers = useCallback(async () => {
@@ -13,11 +14,11 @@ const Users = () => {
             setLoading(true);
             setError(null);
 
-            const res = await api.get("/admin/users");
-            setUsers(res?.data?.data || []);
+            const res = await api.get('/admin/users');
+            setUsers(res.data.data?.users || res.data.data || []);
         } catch (err) {
             console.error("Fetch Users Error:", err);
-            setError("Failed to load users");
+            setError("Unable to load users. Please try again.");
         } finally {
             setLoading(false);
         }
@@ -28,35 +29,49 @@ const Users = () => {
     }, [fetchUsers]);
 
     // ================= DELETE USER =================
-    const handleDeleteUser = async (id) => {
+    const handleDeleteUser = useCallback(async (id) => {
         const confirmDelete = window.confirm(
             "Are you sure you want to delete this user?"
         );
-
         if (!confirmDelete) return;
 
-        try {
-            // Optimistic UI update
-            setUsers((prev) => prev.filter((user) => user._id !== id));
+        // backup for rollback
+        const previousUsers = users;
 
+        // optimistic UI update
+        setUsers(prev => prev.filter(user => user._id !== id));
+
+        try {
             await api.delete(`/admin/users/${id}`);
         } catch (err) {
             console.error("Delete Error:", err);
-            alert("Failed to delete user");
-            fetchUsers(); // rollback if failed
+            setUsers(previousUsers); // rollback
+            alert("Delete failed. Restored previous data.");
         }
+    }, [users]);
+
+    // ================= REFRESH USERS (NEW FUNCTION) =================
+    const handleRefresh = () => {
+        fetchUsers();
     };
+
+    // ================= SEARCH FILTER (NEW FUNCTION) =================
+    const filteredUsers = useMemo(() => {
+        return users.filter(user =>
+            user.username.toLowerCase().includes(search.toLowerCase()) ||
+            user.email.toLowerCase().includes(search.toLowerCase())
+        );
+    }, [users, search]);
 
     // ================= ROLE STYLE =================
     const getRoleStyle = (role) => {
-        switch (role) {
-            case "admin":
-                return "bg-red-100 text-red-800";
-            case "leader":
-                return "bg-green-100 text-green-800";
-            default:
-                return "bg-gray-100 text-gray-800";
-        }
+        const styles = {
+            admin: "bg-red-100 text-red-800",
+            leader: "bg-green-100 text-green-800",
+            player: "bg-blue-100 text-blue-800",
+        };
+
+        return styles[role] || "bg-gray-100 text-gray-800";
     };
 
     // ================= UI STATES =================
@@ -76,10 +91,33 @@ const Users = () => {
 
     return (
         <Layout>
-            <h1 className="text-3xl font-bold mb-8">User Management</h1>
+            {/* HEADER */}
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-6 gap-4">
+                <h1 className="text-3xl font-bold">User Management</h1>
 
+                <div className="flex gap-3">
+                    {/* SEARCH */}
+                    <input
+                        type="text"
+                        placeholder="Search users..."
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        className="border px-3 py-2 rounded focus:ring-2 focus:ring-indigo-400 outline-none"
+                    />
+
+                    {/* REFRESH BUTTON */}
+                    <button
+                        onClick={handleRefresh}
+                        className="bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700 transition"
+                    >
+                        Refresh
+                    </button>
+                </div>
+            </div>
+
+            {/* TABLE */}
             <div className="bg-white p-6 rounded-lg shadow">
-                {users.length === 0 ? (
+                {filteredUsers.length === 0 ? (
                     <p className="text-center text-gray-500">
                         No users found.
                     </p>
@@ -96,12 +134,12 @@ const Users = () => {
                             </thead>
 
                             <tbody>
-                                {users.map((user) => (
+                                {filteredUsers.map((user) => (
                                     <tr
                                         key={user._id}
                                         className="border-b hover:bg-gray-50 transition"
                                     >
-                                        <td className="px-5 py-4">
+                                        <td className="px-5 py-4 font-medium">
                                             {user.username}
                                         </td>
 

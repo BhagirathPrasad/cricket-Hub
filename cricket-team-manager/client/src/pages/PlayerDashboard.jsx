@@ -1,65 +1,131 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
+import { Link } from "react-router-dom";
 import api from "../services/api";
 import Layout from "../components/Layout";
 import { useAuth } from "../context/AuthContext";
+import { toast } from "react-toastify";
+
+/* =====================================================
+   HELPER FUNCTIONS (PRO LEVEL)
+===================================================== */
+
+// API error handler
+const handleApiError = (err, fallback = "Something went wrong") => {
+    console.error(err);
+    return (
+        err?.response?.data?.message ||
+        err?.message ||
+        fallback
+    );
+};
+
+// Format currency
+const formatCurrency = (amount) => `₹${amount}`;
+
+// Format date
+const formatDate = (date) =>
+    new Date(date).toLocaleDateString("en-IN");
+
+// Capitalize text
+const capitalize = (text = "") =>
+    text.charAt(0).toUpperCase() + text.slice(1);
+
+// Calculate fine analytics
+const calculateFineStats = (fines = []) => {
+    const unpaid = fines.filter(f => !f.isPaid);
+
+    const totalAmount = unpaid.reduce(
+        (acc, curr) => acc + curr.amount,
+        0
+    );
+
+    return { unpaid, totalAmount };
+};
+
+// Fetch dashboard data
+const fetchDashboardData = async (user) => {
+    const requests = [api.get("/fines")];
+
+    if (user?.team) {
+        requests.push(api.get(`/teams/${user.team}`));
+    }
+
+    const responses = await Promise.all(requests);
+
+    return {
+        fines: responses[0].data?.data?.fines || responses[0].data?.data || [],
+        team: responses[1]?.data?.data || null,
+    };
+};
+
+/* =====================================================
+   COMPONENT
+===================================================== */
 
 const PlayerDashboard = () => {
-    const { user } = useAuth();
+    const { user, refreshUser } = useAuth();
 
     const [team, setTeam] = useState(null);
     const [fines, setFines] = useState([]);
-
     const [loading, setLoading] = useState(true);
+    const [leavingTeam, setLeavingTeam] = useState(false);
     const [error, setError] = useState("");
 
-    /* ---------------- FETCH DATA ---------------- */
-    const fetchData = useCallback(async () => {
+    /* ---------------- LOAD DATA ---------------- */
+
+    const loadDashboard = useCallback(async () => {
         try {
+            setLoading(true);
             setError("");
 
-            const requests = [api.get("/fines")];
+            const data = await fetchDashboardData(user);
 
-            if (user?.team) {
-                requests.push(api.get(`/teams/${user.team}`));
-            }
+            setFines(data.fines);
+            setTeam(data.team);
 
-            const responses = await Promise.all(requests);
-
-            // fines always first
-            setFines(responses[0].data.data);
-
-            // team exists only if requested
-            if (responses[1]) {
-                setTeam(responses[1].data.data);
-            }
         } catch (err) {
-            console.error(err);
-            setError("Failed to load dashboard data");
+            setError(
+                handleApiError(err, "Failed to load dashboard data")
+            );
         } finally {
             setLoading(false);
         }
     }, [user]);
 
     useEffect(() => {
-        if (user) fetchData();
-    }, [user, fetchData]);
+        if (user) loadDashboard();
+    }, [user, loadDashboard]);
 
-    /* ---------------- MEMOIZED CALCULATIONS ---------------- */
-    const unpaidFines = useMemo(
-        () => fines.filter((f) => !f.isPaid),
+    /* ---------------- LEAVE TEAM ---------------- */
+
+    const handleLeaveTeam = useCallback(async () => {
+        if (!team?._id) return;
+        if (!window.confirm("Are you sure you want to leave this team?")) return;
+
+        try {
+            setLeavingTeam(true);
+            await api.post(`/teams/${team._id}/leave`);
+            toast.success("You have left the team");
+            setTeam(null);
+            await refreshUser(); // update user.team = null in context
+        } catch (err) {
+            toast.error(
+                err?.response?.data?.message || "Failed to leave team"
+            );
+        } finally {
+            setLeavingTeam(false);
+        }
+    }, [team?._id, refreshUser]);
+
+    /* ---------------- DERIVED DATA ---------------- */
+
+    const { unpaid: unpaidFines, totalAmount } = useMemo(
+        () => calculateFineStats(fines),
         [fines]
     );
 
-    const totalFineAmount = useMemo(
-        () =>
-            unpaidFines.reduce(
-                (acc, curr) => acc + curr.amount,
-                0
-            ),
-        [unpaidFines]
-    );
+    /* ---------------- LOADING ---------------- */
 
-    /* ---------------- LOADING UI ---------------- */
     if (loading) {
         return (
             <Layout>
@@ -70,13 +136,14 @@ const PlayerDashboard = () => {
         );
     }
 
+    /* ---------------- UI ---------------- */
+
     return (
         <Layout>
             <h1 className="text-3xl font-bold mb-8">
                 Player Dashboard 🏏
             </h1>
 
-            {/* ERROR MESSAGE */}
             {error && (
                 <div className="bg-red-100 text-red-700 p-3 rounded mb-6">
                     {error}
@@ -95,6 +162,7 @@ const PlayerDashboard = () => {
 
             {/* DASHBOARD GRID */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+
                 {/* PLAYER STATUS */}
                 <div className="bg-white p-6 rounded-xl shadow">
                     <h3 className="text-xl font-bold mb-4">
@@ -102,31 +170,47 @@ const PlayerDashboard = () => {
                     </h3>
 
                     <p className="mb-2">
-                        <span className="font-semibold">
-                            Team:
-                        </span>{" "}
-                        {team?.name || "Not in a team"}
+                        <span className="font-semibold">Team:</span>{" "}
+                        {team?.name || (
+                            <span className="text-gray-400 italic">Not in a team</span>
+                        )}
                     </p>
 
                     <p className="mb-2">
-                        <span className="font-semibold">
-                            Team Leader:
-                        </span>{" "}
-                        {team?.leader?.username || "Unknown"}
+                        <span className="font-semibold">Team Leader:</span>{" "}
+                        {team?.leader?.username || (
+                            <span className="text-gray-400 italic">—</span>
+                        )}
                     </p>
 
-                    <p>
-                        <span className="font-semibold">
-                            Role:
-                        </span>{" "}
-                        {user?.role
-                            ?.charAt(0)
-                            .toUpperCase() +
-                            user?.role?.slice(1)}
+                    <p className="mb-4">
+                        <span className="font-semibold">Role:</span>{" "}
+                        {capitalize(user?.role)}
                     </p>
+
+                    {/* ACTION: no team → browse teams */}
+                    {!team && (
+                        <Link
+                            to="/teams"
+                            className="inline-block w-full text-center py-2 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition"
+                        >
+                            Browse & Join a Team 🏏
+                        </Link>
+                    )}
+
+                    {/* ACTION: has team → leave */}
+                    {team && (
+                        <button
+                            onClick={handleLeaveTeam}
+                            disabled={leavingTeam}
+                            className="w-full py-2 rounded bg-red-500 hover:bg-red-600 text-white font-semibold transition disabled:opacity-50"
+                        >
+                            {leavingTeam ? "Leaving..." : "Leave Team"}
+                        </button>
+                    )}
                 </div>
 
-                {/* FINES SECTION */}
+                {/* FINES */}
                 <div className="bg-white p-6 rounded-xl shadow">
                     <h3 className="text-xl font-bold mb-4">
                         Outstanding Fines
@@ -143,28 +227,24 @@ const PlayerDashboard = () => {
                     ) : (
                         <>
                             <p className="text-red-600 font-bold text-3xl mb-4">
-                                ₹{totalFineAmount}
+                                {formatCurrency(totalAmount)}
                             </p>
 
                             <ul className="space-y-3 max-h-60 overflow-y-auto">
-                                {unpaidFines.map((fine) => (
+                                {unpaidFines.map(fine => (
                                     <li
                                         key={fine._id}
                                         className="border-b pb-2 text-sm"
                                     >
                                         <div className="flex justify-between">
-                                            <span>
-                                                {fine.reason}
-                                            </span>
+                                            <span>{fine.reason}</span>
                                             <span className="font-bold">
-                                                ₹{fine.amount}
+                                                {formatCurrency(fine.amount)}
                                             </span>
                                         </div>
 
                                         <div className="text-xs text-gray-500">
-                                            {new Date(
-                                                fine.date
-                                            ).toLocaleDateString()}
+                                            {formatDate(fine.date)}
                                         </div>
                                     </li>
                                 ))}
@@ -172,6 +252,7 @@ const PlayerDashboard = () => {
                         </>
                     )}
                 </div>
+
             </div>
         </Layout>
     );

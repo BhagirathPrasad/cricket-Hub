@@ -1,12 +1,39 @@
 const User = require("../models/User");
+const ROLES = require("../constants/roles");
 
 /* =====================================================
-   Helper: Send JWT Token Response
+   COMMON HELPERS (PRO LEVEL)
+===================================================== */
+
+// Async wrapper (removes try/catch everywhere)
+const asyncHandler = (fn) => (req, res, next) =>
+    Promise.resolve(fn(req, res, next)).catch(next);
+
+// Standard API response format
+const sendResponse = (res, status, success, message, data = null) => {
+    res.status(status).json({
+        success,
+        message,
+        data,
+    });
+};
+
+// Remove sensitive data before sending user
+const sanitizeUser = (user) => ({
+    _id: user._id,
+    username: user.username,
+    email: user.email,
+    role: user.role,
+    team: user.team ?? null,
+    isActive: user.isActive ?? true,
+});
+
+/* =====================================================
+   JWT TOKEN RESPONSE HELPER
 ===================================================== */
 const sendTokenResponse = (user, statusCode, res) => {
     const token = user.getSignedJwtToken();
 
-    // Extract expire days safely (default 30)
     const expireDays =
         parseInt(process.env.JWT_COOKIE_EXPIRE, 10) || 30;
 
@@ -14,151 +41,217 @@ const sendTokenResponse = (user, statusCode, res) => {
         expires: new Date(
             Date.now() + expireDays * 24 * 60 * 60 * 1000
         ),
-        httpOnly: true, // prevents XSS attacks
+        httpOnly: true,
         sameSite: "strict",
+        secure: process.env.NODE_ENV === "production",
     };
 
-    // Secure cookie only in production
-    if (process.env.NODE_ENV === "production") {
-        cookieOptions.secure = true;
-    }
-
-    // Remove sensitive fields before sending
-    const safeUser = {
-        _id: user._id,
-        username: user.username,
-        email: user.email,
-        role: user.role,
-    };
-
-    return res
+    res
         .status(statusCode)
         .cookie("token", token, cookieOptions)
         .json({
             success: true,
             token,
-            user: safeUser,
+            user: sanitizeUser(user),
         });
 };
 
 /* =====================================================
-   @desc    Register user
-   @route   POST /api/auth/register
-   @access  Public
+   INPUT VALIDATION HELPER
 ===================================================== */
-exports.register = async (req, res) => {
-    try {
-        const { username, email, password, role } = req.body;
-
-        // Basic validation
-        if (!username || !email || !password) {
-            return res.status(400).json({
-                success: false,
-                message: "Please provide all required fields",
-            });
-        }
-
-        // Check existing user
-        const existingUser = await User.findOne({
-            $or: [{ email }, { username }],
-        });
-
-        if (existingUser) {
-            return res.status(409).json({
-                success: false,
-                message: "Username or email already exists",
-            });
-        }
-
-        // Create user
-        const user = await User.create({
-            username,
-            email,
-            password,
-            role,
-        });
-
-        sendTokenResponse(user, 201, res);
-    } catch (err) {
-        console.error("Register Error:", err);
-        return res.status(500).json({
-            success: false,
-            message: "Registration failed",
-        });
-    }
+const validateFields = (fields = []) => {
+    return fields.every(
+        (field) =>
+            field !== undefined &&
+            field !== null &&
+            field !== ""
+    );
 };
 
 /* =====================================================
-   @desc    Login user
-   @route   POST /api/auth/login
-   @access  Public
+   REGISTER USER
+   POST /api/auth/register
 ===================================================== */
-exports.login = async (req, res) => {
-    try {
-        const { email, password } = req.body;
+exports.register = asyncHandler(async (req, res) => {
+    const { username, email, password, role = ROLES.PLAYER } = req.body;
 
-        if (!email || !password) {
-            return res.status(400).json({
-                success: false,
-                message: "Please provide email and password",
-            });
-        }
-
-        // Find user + password field
-        const user = await User.findOne({ email }).select("+password");
-
-        if (!user) {
-            return res.status(401).json({
-                success: false,
-                message: "Invalid credentials",
-            });
-        }
-
-        // Compare password
-        const isMatch = await user.matchPassword(password);
-
-        if (!isMatch) {
-            return res.status(401).json({
-                success: false,
-                message: "Invalid credentials",
-            });
-        }
-
-        sendTokenResponse(user, 200, res);
-    } catch (err) {
-        console.error("Login Error:", err);
-        return res.status(500).json({
-            success: false,
-            message: "Login failed",
-        });
+    if (!validateFields([username, email, password])) {
+        return sendResponse(
+            res,
+            400,
+            false,
+            "All required fields must be provided"
+        );
     }
-};
+
+    const existingUser = await User.findOne({
+        $or: [{ email }, { username }],
+    });
+
+    if (existingUser) {
+        return sendResponse(
+            res,
+            409,
+            false,
+            "Username or email already exists"
+        );
+    }
+
+    const user = await User.create({
+        username,
+        email,
+        password,
+        role,
+    });
+
+    sendTokenResponse(user, 201, res);
+});
 
 /* =====================================================
-   @desc    Get current logged in user
-   @route   GET /api/auth/me
-   @access  Private
+   LOGIN USER
+   POST /api/auth/login
 ===================================================== */
-exports.getMe = async (req, res) => {
-    try {
-        const user = await User.findById(req.user.id).select("-password");
+exports.login = asyncHandler(async (req, res) => {
+    const { email, password } = req.body;
 
-        if (!user) {
-            return res.status(404).json({
-                success: false,
-                message: "User not found",
-            });
-        }
-
-        return res.status(200).json({
-            success: true,
-            data: user,
-        });
-    } catch (err) {
-        console.error("GetMe Error:", err);
-        return res.status(500).json({
-            success: false,
-            message: "Failed to fetch user",
-        });
+    if (!validateFields([email, password])) {
+        return sendResponse(
+            res,
+            400,
+            false,
+            "Please provide email and password"
+        );
     }
-};
+
+    const user = await User.findOne({ email }).select("+password");
+
+    if (!user || !(await user.matchPassword(password))) {
+        return sendResponse(
+            res,
+            401,
+            false,
+            "Invalid credentials"
+        );
+    }
+
+    sendTokenResponse(user, 200, res);
+});
+
+/* =====================================================
+   LOGOUT USER
+   POST /api/auth/logout
+===================================================== */
+exports.logout = asyncHandler(async (req, res) => {
+    res.cookie("token", "none", {
+        expires: new Date(Date.now() + 10 * 1000),
+        httpOnly: true,
+    });
+
+    sendResponse(res, 200, true, "Logged out successfully");
+});
+
+/* =====================================================
+   REFRESH TOKEN (NEW ✅)
+   GET /api/auth/refresh
+===================================================== */
+exports.refreshToken = asyncHandler(async (req, res) => {
+
+    const user = await User.findById(req.user.id);
+
+    if (!user) {
+        return sendResponse(res, 404, false, "User not found");
+    }
+
+    // issue new JWT
+    sendTokenResponse(user, 200, res);
+});
+
+/* =====================================================
+   GET CURRENT USER
+   GET /api/auth/me
+===================================================== */
+exports.getMe = asyncHandler(async (req, res) => {
+    const user = await User.findById(req.user.id)
+        .select("-password")
+        .lean();
+
+    if (!user) {
+        return sendResponse(res, 404, false, "User not found");
+    }
+
+    sendResponse(res, 200, true, "User fetched", user);
+});
+
+/* =====================================================
+   UPDATE PROFILE
+   PUT /api/auth/profile
+===================================================== */
+exports.updateProfile = asyncHandler(async (req, res) => {
+    const { username, email } = req.body;
+
+    if (!validateFields([username, email])) {
+        return sendResponse(
+            res,
+            400,
+            false,
+            "Username and email required"
+        );
+    }
+
+    const user = await User.findByIdAndUpdate(
+        req.user.id,
+        { username, email },
+        { new: true, runValidators: true }
+    ).select("-password");
+
+    sendResponse(res, 200, true, "Profile updated", user);
+});
+
+/* =====================================================
+   CHANGE PASSWORD
+   PUT /api/auth/change-password
+===================================================== */
+exports.changePassword = asyncHandler(async (req, res) => {
+    const { currentPassword, newPassword } = req.body;
+
+    if (!validateFields([currentPassword, newPassword])) {
+        return sendResponse(
+            res,
+            400,
+            false,
+            "Both passwords are required"
+        );
+    }
+
+    const user = await User.findById(req.user.id)
+        .select("+password");
+
+    if (!user || !(await user.matchPassword(currentPassword))) {
+        return sendResponse(
+            res,
+            401,
+            false,
+            "Current password incorrect"
+        );
+    }
+
+    user.password = newPassword;
+    await user.save();
+
+    sendResponse(res, 200, true, "Password updated successfully");
+});
+
+/* =====================================================
+   DELETE ACCOUNT (SELF)
+   DELETE /api/auth/delete-account
+===================================================== */
+exports.deleteMyAccount = asyncHandler(async (req, res) => {
+    await User.findByIdAndDelete(req.user.id);
+
+    res.cookie("token", "none", {
+        expires: new Date(Date.now() + 10 * 1000),
+        httpOnly: true,
+    });
+
+    sendResponse(res, 200, true, "Account deleted successfully");
+});

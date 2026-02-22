@@ -1,72 +1,166 @@
-import { createContext, useState, useEffect, useContext } from 'react';
-import api from '../services/api';
-import { toast } from 'react-toastify';
+import {
+    createContext,
+    useContext,
+    useEffect,
+    useState,
+    useCallback,
+    useMemo
+} from "react";
 
-const AuthContext = createContext();
+import api from "../services/api";
+import { toast } from "react-toastify";
+
+/* =====================================================
+   CONTEXT SETUP
+===================================================== */
+
+const AuthContext = createContext(null);
 
 export const useAuth = () => useContext(AuthContext);
 
+
+/* =====================================================
+   TOKEN HELPERS (PRO PRACTICE)
+===================================================== */
+
+const TOKEN_KEY = "token";
+
+const setToken = (token) =>
+    localStorage.setItem(TOKEN_KEY, token);
+
+const removeToken = () =>
+    localStorage.removeItem(TOKEN_KEY);
+
+const getToken = () =>
+    localStorage.getItem(TOKEN_KEY);
+
+
+/* =====================================================
+   AUTH PROVIDER
+===================================================== */
+
 export const AuthProvider = ({ children }) => {
+
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        const loadUser = async () => {
-            const token = localStorage.getItem('token');
-            if (!token) {
-                setLoading(false);
-                return;
-            }
 
-            try {
-                const res = await api.get('/auth/me');
-                setUser(res.data.data);
-            } catch (err) {
-                localStorage.removeItem('token');
-                setUser(null);
-            } finally {
-                setLoading(false);
-            }
-        };
+    /* ===============================
+       LOAD USER ON APP START
+    =============================== */
+    const loadUser = useCallback(async () => {
+        const token = getToken();
 
-        loadUser();
+        if (!token) {
+            setLoading(false);
+            return;
+        }
+
+        try {
+            const { data } = await api.get("/auth/me");
+            setUser(data.data);
+        } catch (error) {
+            removeToken();
+            setUser(null);
+        } finally {
+            setLoading(false);
+        }
     }, []);
 
-    const login = async (email, password) => {
-        try {
-            const res = await api.post('/auth/login', { email, password });
-            localStorage.setItem('token', res.data.token);
-            setUser(res.data.user);
-            toast.success('Logged in successfully');
-            return { success: true };
-        } catch (err) {
-            toast.error(err.response?.data?.error || 'Login failed');
-            return { success: false, error: err.response?.data?.error };
-        }
-    };
+    useEffect(() => {
+        loadUser();
+    }, [loadUser]);
 
-    const register = async (userData) => {
-        try {
-            const res = await api.post('/auth/register', userData);
-            localStorage.setItem('token', res.data.token);
-            setUser(res.data.user);
-            toast.success('Registered successfully');
-            return { success: true };
-        } catch (err) {
-            console.error('Registration Error:', err);
-            toast.error(err.response?.data?.error || 'Registration failed');
-            return { success: false, error: err.response?.data?.error };
-        }
-    };
 
-    const logout = () => {
-        localStorage.removeItem('token');
+    /* ===============================
+       LOGIN
+    =============================== */
+    const login = useCallback(async (email, password) => {
+        try {
+            const { data } = await api.post("/auth/login", {
+                email,
+                password,
+            });
+
+            setToken(data.token);
+            setUser(data.user);
+
+            toast.success("Welcome back 👋");
+            return { success: true };
+
+        } catch (error) {
+            const message =
+                error.response?.data?.message ||
+                "Login failed";
+
+            toast.error(message);
+            return { success: false, error: message };
+        }
+    }, []);
+
+
+    /* ===============================
+       REGISTER
+    =============================== */
+    const register = useCallback(async (userData) => {
+        try {
+            const { data } = await api.post(
+                "/auth/register",
+                userData
+            );
+
+            setToken(data.token);
+            setUser(data.user);
+
+            toast.success("Account created successfully 🎉");
+
+            return { success: true };
+
+        } catch (error) {
+            const message =
+                error.response?.data?.message ||
+                "Registration failed";
+
+            toast.error(message);
+            return { success: false, error: message };
+        }
+    }, []);
+
+
+    /* ===============================
+       LOGOUT
+    =============================== */
+    const logout = useCallback(async () => {
+        try {
+            await api.post("/auth/logout"); // optional backend logout
+        } catch (_) { }
+
+        removeToken();
         setUser(null);
-        toast.info('Logged out');
-    };
+
+        toast.info("Logged out successfully");
+    }, []);
+
+
+    /* ===============================
+       CONTEXT VALUE (OPTIMIZED)
+    =============================== */
+    const value = useMemo(
+        () => ({
+            user,
+            loading,
+            isAuthenticated: !!user,
+            login,
+            register,
+            logout,
+            refreshUser: loadUser
+        }),
+        [user, loading, login, register, logout, loadUser]
+    );
+
 
     return (
-        <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+        <AuthContext.Provider value={value}>
             {children}
         </AuthContext.Provider>
     );

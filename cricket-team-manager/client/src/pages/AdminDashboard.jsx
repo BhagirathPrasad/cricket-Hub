@@ -3,65 +3,118 @@ import api from "../services/api";
 import Layout from "../components/Layout";
 
 const AdminDashboard = () => {
+    /* ---------------- STATE ---------------- */
     const [stats, setStats] = useState(null);
     const [users, setUsers] = useState([]);
+
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const [deletingId, setDeletingId] = useState(null);
+    const [actionId, setActionId] = useState(null);
 
-    /* ---------------- FETCH STATS ---------------- */
-    const fetchStats = useCallback(async () => {
-        const res = await api.get("/admin/stats");
-        setStats(res.data.data);
-    }, []);
-
-    /* ---------------- FETCH USERS ---------------- */
-    const fetchUsers = useCallback(async () => {
-        const res = await api.get("/admin/users");
-        setUsers(res.data.data);
-    }, []);
-
-    /* ---------------- INITIAL LOAD ---------------- */
-    useEffect(() => {
-        const loadDashboard = async () => {
-            try {
-                setError("");
-                await Promise.all([fetchStats(), fetchUsers()]);
-            } catch (err) {
-                console.error(err);
-                setError("Failed to load dashboard data");
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        loadDashboard();
-    }, [fetchStats, fetchUsers]);
-
-    /* ---------------- DELETE USER ---------------- */
-    const handleDeleteUser = async (id) => {
-        if (!window.confirm("Are you sure you want to delete this user?"))
-            return;
-
+    /* ---------------- API HELPER (PRO PATTERN) ---------------- */
+    const request = async (fn, fallbackMessage) => {
         try {
-            setDeletingId(id);
-
-            await api.delete(`/admin/users/${id}`);
-
-            // Optimistic UI update
-            setUsers((prev) => prev.filter((u) => u._id !== id));
-
-            // Refresh stats only
-            await fetchStats();
+            setError("");
+            return await fn();
         } catch (err) {
             console.error(err);
-            alert("Failed to delete user");
-        } finally {
-            setDeletingId(null);
+            setError(err?.response?.data?.error || fallbackMessage);
+            throw err;
         }
     };
 
-    /* ---------------- LOADING UI ---------------- */
+    /* ---------------- FETCH FUNCTIONS ---------------- */
+    const fetchStats = useCallback(async () => {
+        const { data } = await request(
+            () => api.get("/admin/stats"),
+            "Failed to load stats"
+        );
+        setStats(data.data);
+    }, []);
+
+    const fetchUsers = useCallback(async () => {
+        const { data } = await request(
+            () => api.get("/admin/users"),
+            "Failed to load users"
+        );
+        // The API returns { success, message, data: { count, users } }
+        setUsers(data.data?.users || data.data || []);
+    }, []);
+
+    /* ---------------- DASHBOARD REFRESH ---------------- */
+    const refreshDashboard = useCallback(async () => {
+        setLoading(true);
+        await Promise.all([fetchStats(), fetchUsers()]);
+        setLoading(false);
+    }, [fetchStats, fetchUsers]);
+
+    /* ---------------- INITIAL LOAD ---------------- */
+    useEffect(() => {
+        refreshDashboard();
+    }, [refreshDashboard]);
+
+    /* ---------------- DELETE USER ---------------- */
+    const handleDeleteUser = useCallback(async (id) => {
+        if (!window.confirm("Delete this user permanently?")) return;
+
+        try {
+            setActionId(id);
+
+            await request(
+                () => api.delete(`/admin/users/${id}`),
+                "Failed to delete user"
+            );
+
+            // optimistic update
+            setUsers(prev => prev.filter(u => u._id !== id));
+
+            fetchStats();
+        } finally {
+            setActionId(null);
+        }
+    }, [fetchStats]);
+
+    /* ---------------- CHANGE ROLE (NEW PRO FEATURE) ---------------- */
+    const handleRoleChange = useCallback(async (id, role) => {
+        try {
+            setActionId(id);
+
+            await request(
+                () => api.patch(`/admin/users/${id}/role`, { role }),
+                "Failed to update role"
+            );
+
+            setUsers(prev =>
+                prev.map(u =>
+                    u._id === id ? { ...u, role } : u
+                )
+            );
+        } finally {
+            setActionId(null);
+        }
+    }, []);
+
+    /* ---------------- TOGGLE USER STATUS ---------------- */
+    const handleToggleUserStatus = useCallback(async (id, active) => {
+        try {
+            setActionId(id);
+
+            await request(
+                () => api.patch(`/admin/users/${id}/toggle-status`),
+                "Failed to update user status"
+            );
+
+            setUsers(prev =>
+                prev.map(u =>
+                    u._id === id ? { ...u, isActive: !active } : u
+                )
+            );
+        } finally {
+            setActionId(null);
+        }
+    }, []);
+
+    /* ---------------- LOADING ---------------- */
     if (loading) {
         return (
             <Layout>
@@ -78,23 +131,18 @@ const AdminDashboard = () => {
                 Admin Dashboard ⚙️
             </h1>
 
-            {/* ERROR MESSAGE */}
             {error && (
                 <div className="mb-6 p-4 bg-red-100 text-red-700 rounded">
                     {error}
                 </div>
             )}
 
-            {/* ---------------- STATS CARDS ---------------- */}
+            {/* ---------------- STATS ---------------- */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
-                <StatCard title="Total Users" value={stats?.users} color="text-blue-600" />
-                <StatCard title="Total Teams" value={stats?.teams} color="text-green-600" />
-                <StatCard title="Total Matches" value={stats?.matches} color="text-purple-600" />
-                <StatCard
-                    title="Fines Collected"
-                    value={`₹${stats?.total_collected ?? 0}`}
-                    color="text-red-600"
-                />
+                <StatCard title="Total Users" value={stats?.users} />
+                <StatCard title="Total Teams" value={stats?.teams} />
+                <StatCard title="Total Matches" value={stats?.matches} />
+                <StatCard title="Fines Collected" value={`₹${stats?.total_collected ?? 0}`} />
             </div>
 
             {/* ---------------- USERS TABLE ---------------- */}
@@ -104,56 +152,73 @@ const AdminDashboard = () => {
                 </h2>
 
                 {users.length === 0 ? (
-                    <p className="text-gray-500 text-center py-10">
-                        No users found.
-                    </p>
+                    <EmptyState text="No users found." />
                 ) : (
                     <div className="overflow-x-auto">
                         <table className="min-w-full">
-                            <thead>
-                                <tr className="bg-gray-100 text-xs uppercase text-gray-600">
+                            <thead className="bg-gray-100 text-xs uppercase text-gray-600">
+                                <tr>
                                     <th className="px-5 py-3 text-left">Username</th>
                                     <th className="px-5 py-3 text-left">Email</th>
                                     <th className="px-5 py-3 text-left">Role</th>
+                                    <th className="px-5 py-3 text-left">Status</th>
                                     <th className="px-5 py-3 text-left">Actions</th>
                                 </tr>
                             </thead>
 
                             <tbody>
-                                {users.map((user) => (
+                                {users.map(user => (
                                     <tr key={user._id} className="border-b">
                                         <td className="px-5 py-4">{user.username}</td>
                                         <td className="px-5 py-4">{user.email}</td>
 
-                                        {/* ROLE BADGE */}
                                         <td className="px-5 py-4">
-                                            <span
-                                                className={`px-3 py-1 text-xs font-semibold rounded-full
-                                                ${user.role === "admin"
-                                                        ? "bg-red-100 text-red-700"
-                                                        : user.role === "leader"
-                                                            ? "bg-green-100 text-green-700"
-                                                            : "bg-gray-100 text-gray-700"
-                                                    }`}
-                                            >
-                                                {user.role}
-                                            </span>
+                                            <RoleBadge role={user.role} />
                                         </td>
 
-                                        {/* ACTIONS */}
                                         <td className="px-5 py-4">
+                                            {user.isActive ? "Active" : "Blocked"}
+                                        </td>
+
+                                        <td className="px-5 py-4 space-x-3">
                                             {user.role !== "admin" && (
-                                                <button
-                                                    disabled={deletingId === user._id}
-                                                    onClick={() =>
-                                                        handleDeleteUser(user._id)
-                                                    }
-                                                    className="text-red-600 hover:text-red-900 font-medium disabled:opacity-50"
-                                                >
-                                                    {deletingId === user._id
-                                                        ? "Deleting..."
-                                                        : "Delete"}
-                                                </button>
+                                                <>
+                                                    <button
+                                                        onClick={() =>
+                                                            handleRoleChange(
+                                                                user._id,
+                                                                "leader"
+                                                            )
+                                                        }
+                                                        className="text-blue-600"
+                                                    >
+                                                        Promote
+                                                    </button>
+
+                                                    <button
+                                                        onClick={() =>
+                                                            handleToggleUserStatus(
+                                                                user._id,
+                                                                user.isActive
+                                                            )
+                                                        }
+                                                        className="text-yellow-600"
+                                                    >
+                                                        Toggle Status
+                                                    </button>
+
+                                                    <button
+                                                        disabled={actionId === user._id}
+                                                        onClick={() =>
+                                                            handleDeleteUser(user._id)
+                                                        }
+                                                        className="text-red-600 disabled:opacity-50"
+                                                    >
+                                                        {actionId === user._id
+                                                            ? "Working..."
+                                                            : "Delete"}
+                                                    </button>
+                                                </>
                                             )}
                                         </td>
                                     </tr>
@@ -167,14 +232,31 @@ const AdminDashboard = () => {
     );
 };
 
-/* ---------------- REUSABLE STAT CARD ---------------- */
-const StatCard = ({ title, value, color }) => (
+/* ---------------- COMPONENTS ---------------- */
+
+const StatCard = ({ title, value }) => (
     <div className="bg-white p-6 rounded-xl shadow hover:shadow-md transition">
         <h3 className="text-gray-600 font-semibold mb-2">{title}</h3>
-        <p className={`text-4xl font-bold ${color}`}>
-            {value ?? 0}
-        </p>
+        <p className="text-4xl font-bold">{value ?? 0}</p>
     </div>
+);
+
+const RoleBadge = ({ role }) => {
+    const styles = {
+        admin: "bg-red-100 text-red-700",
+        leader: "bg-green-100 text-green-700",
+        user: "bg-gray-100 text-gray-700",
+    };
+
+    return (
+        <span className={`px-3 py-1 text-xs font-semibold rounded-full ${styles[role]}`}>
+            {role}
+        </span>
+    );
+};
+
+const EmptyState = ({ text }) => (
+    <p className="text-gray-500 text-center py-10">{text}</p>
 );
 
 export default AdminDashboard;
