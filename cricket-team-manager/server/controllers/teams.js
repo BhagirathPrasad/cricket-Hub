@@ -12,6 +12,22 @@ const teamPopulate = [
 ];
 
 /* ============================================
+   GET MY TEAM (for leader — find by leader ID)
+============================================ */
+exports.getMyTeam = asyncHandler(async (req, res) => {
+
+    const team = await Team.findOne({ leader: req.user.id })
+        .populate(teamPopulate)
+        .lean();
+
+    if (!team) {
+        return res.status(404).json({ success: false, message: "No team found" });
+    }
+
+    res.status(200).json({ success: true, data: team });
+});
+
+/* ============================================
    GET ALL TEAMS
 ============================================ */
 exports.getTeams = asyncHandler(async (req, res) => {
@@ -77,6 +93,14 @@ exports.createTeam = asyncHandler(async (req, res) => {
 ============================================ */
 exports.joinTeamRequest = asyncHandler(async (req, res) => {
 
+    // ✅ One-team rule: player cannot join if already in any team
+    if (req.user.team) {
+        return res.status(400).json({
+            success: false,
+            message: "You are already a member of a team. Leave your current team first before joining another."
+        });
+    }
+
     const team = await Team.findById(req.params.id);
     if (!team)
         return res.status(404).json({ success: false, message: "Team not found" });
@@ -87,7 +111,7 @@ exports.joinTeamRequest = asyncHandler(async (req, res) => {
     ) {
         return res.status(400).json({
             success: false,
-            message: "Already member or request pending"
+            message: "You already have a pending request or are a member of this team"
         });
     }
 

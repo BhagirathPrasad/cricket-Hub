@@ -110,9 +110,13 @@ io.on('connection', (socket) => {
 });
 
 /* ─── Database + Start ───────────────────────────── */
-connectDB();
-
 const PORT = process.env.PORT || 5050;
-httpServer.listen(PORT, () => {
-    console.log(`🚀 Server + Socket.io running at http://localhost:${PORT}`);
+
+connectDB().then(() => {
+    httpServer.listen(PORT, () => {
+        console.log(`🚀 Server + Socket.io running at http://localhost:${PORT}`);
+    });
+}).catch((err) => {
+    console.error('❌ Failed to connect to MongoDB. Server not started.', err.message);
+    process.exit(1);
 });

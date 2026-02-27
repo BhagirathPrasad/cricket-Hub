@@ -49,7 +49,7 @@ const REASONS = [
     "Other",
 ];
 
-const AssignFineModal = ({ members, preselected, onClose, onSuccess }) => {
+const AssignFineModal = ({ members, preselected, myTeamId, onClose, onSuccess }) => {
     const { user } = useAuth();
     const [form, setForm] = useState({
         user: preselected?._id || "",
@@ -66,12 +66,13 @@ const AssignFineModal = ({ members, preselected, onClose, onSuccess }) => {
 
         const reason = form.reason === "Other" ? form.customReason.trim() : form.reason;
         const amount = Number(form.amount);
-        const teamId = user?.team?._id || user?.team;
+        // Prefer freshly-fetched myTeamId over stale user.team from AuthContext
+        const teamId = myTeamId || user?.team?._id || user?.team;
 
         if (!form.user) return toast.error("Select a player");
         if (!reason) return toast.error("Enter a reason");
         if (!amount || amount < 1) return toast.error("Enter a valid amount (₹ ≥ 1)");
-        if (!teamId) return toast.error("You must be in a team to assign fines");
+        if (!teamId) return toast.error("You must have a team to assign fines");
 
         try {
             setBusy(true);
@@ -246,6 +247,8 @@ const Fines = () => {
 
     const [fines, setFines] = useState([]);
     const [members, setMembers] = useState([]);
+    const [myTeamId, setMyTeamId] = useState(null); // leader's team ID (fetched fresh)
+    const [noTeam, setNoTeam] = useState(false);     // leader has no team at all
     const [loading, setLoading] = useState(true);
     const [filter, setFilter] = useState("all");
     const [showModal, setShowModal] = useState(false);
@@ -262,22 +265,30 @@ const Fines = () => {
         }
     }, []);
 
-    /* ── fetch team members (leader only) ── */
+    /* ── fetch team members (leader only) — use /teams/my-team for reliability ── */
     const fetchMembers = useCallback(async () => {
-        if (!isLeaderOrAdmin || !user?.team) return;
+        if (!isLeaderOrAdmin) return;
         try {
-            const teamId = user.team?._id || user.team;
-            const res = await api.get(`/teams/${teamId}`);
+            // Use the dedicated endpoint that finds team by leader ID (avoids stale user.team)
+            const res = await api.get("/teams/my-team");
             const team = res.data?.data;
-            // members array (populated or just IDs)
+            if (!team) { setNoTeam(true); return; }
+
+            setMyTeamId(team._id); // store for AssignFineModal
+            setNoTeam(false);
+
+            // members array, excluding leader themselves
             const memberList = (team?.members || []).filter(
-                m => typeof m === "object" && m._id !== team?.leader?._id
+                m => typeof m === "object" && m._id?.toString() !== team?.leader?._id?.toString()
             );
             setMembers(memberList);
-        } catch {
-            // silently ignore
+        } catch (err) {
+            if (err?.response?.status === 404) {
+                setNoTeam(true); // leader genuinely has no team
+            }
+            // silently ignore other errors
         }
-    }, [isLeaderOrAdmin, user?.team]);
+    }, [isLeaderOrAdmin]);
 
     /* ── load on mount ── */
     useEffect(() => {
@@ -395,11 +406,24 @@ const Fines = () => {
 
             {/* Team Members Panel (leader/admin only) */}
             {isLeaderOrAdmin && (
-                <MembersPanel
-                    members={members}
-                    fines={fines}
-                    onAssign={handleAssign}
-                />
+                noTeam && user?.role === "leader" ? (
+                    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-6 flex items-start gap-3">
+                        <span className="text-2xl">⚠️</span>
+                        <div>
+                            <p className="font-semibold text-amber-800">You don't have a team yet</p>
+                            <p className="text-sm text-amber-700 mt-1">
+                                Create a team from the <a href="/teams" className="underline font-medium">Teams page</a> or your{" "}
+                                <a href="/leader/dashboard" className="underline font-medium">Leader Dashboard</a> to start managing fines.
+                            </p>
+                        </div>
+                    </div>
+                ) : (
+                    <MembersPanel
+                        members={members}
+                        fines={fines}
+                        onAssign={handleAssign}
+                    />
+                )
             )}
 
             {/* Filter Tabs */}
@@ -513,6 +537,7 @@ const Fines = () => {
                 <AssignFineModal
                     members={members}
                     preselected={preselectedMember}
+                    myTeamId={myTeamId}
                     onClose={() => { setShowModal(false); setPreMember(null); }}
                     onSuccess={handleAssigned}
                 />

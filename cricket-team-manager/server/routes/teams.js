@@ -7,12 +7,16 @@ const router = express.Router();
 const {
    getTeams,
    getTeam,
+   getMyTeam,
    createTeam,
    joinTeamRequest,
+   cancelJoinRequest,
    leaveTeam,
    approveJoinRequest,
    rejectJoinRequest,
-   removeMember
+   removeMember,
+   transferLeadership,
+   deleteTeam
 } = require("../controllers/teams");
 
 /* =====================================================
@@ -28,6 +32,10 @@ const { protect, authorize } = require("../middleware/auth");
 // GET all teams
 // GET /api/teams
 router.get("/", getTeams);
+
+// GET logged-in leader's own team
+// GET /api/teams/my-team  — MUST be before /:id
+router.get("/my-team", protect, getMyTeam);
 
 // GET single team
 // GET /api/teams/:id
@@ -81,6 +89,26 @@ router.put(
    "/:id/remove",
    authorize("leader", "admin"),
    removeMember
+);
+
+// Transfer leadership
+// PUT /api/teams/:id/transfer
+router.put(
+   "/:id/transfer",
+   authorize("leader"),
+   transferLeadership
+);
+
+// Cancel own join request
+// POST /api/teams/:id/cancel
+router.post("/:id/cancel", cancelJoinRequest);
+
+// Delete team (leader or admin)
+// DELETE /api/teams/:id
+router.delete(
+   "/:id",
+   authorize("leader", "admin"),
+   deleteTeam
 );
 
 module.exports = router;

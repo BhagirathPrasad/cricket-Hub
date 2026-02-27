@@ -11,6 +11,13 @@ const TeamSchema = new mongoose.Schema(
             unique: true,
         },
 
+        description: {
+            type: String,
+            trim: true,
+            maxlength: 200,
+            default: "",
+        },
+
         leader: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
