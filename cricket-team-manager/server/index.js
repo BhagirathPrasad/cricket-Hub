@@ -17,8 +17,8 @@ const socketOrigins = [
     'http://localhost:5173',
     'http://localhost:5174',
     'http://localhost:5175',
-    'http://localhost:3000',
-    ...(process.env.ALLOWED_ORIGINS
+    'http://localhost:3000',    'http://13.236.167.92',
+    'https://13.236.167.92',    ...(process.env.ALLOWED_ORIGINS
         ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim())
         : []),
 ];
